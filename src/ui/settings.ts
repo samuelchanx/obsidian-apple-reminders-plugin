@@ -3,10 +3,12 @@ import AppleRemindersPlugin from "../main";
 
 export interface AppleRemindersPluginSettings {
 	autoRefreshTime: number;
+	includedLists: string;
 }
 
 export const DEFAULT_SETTINGS: AppleRemindersPluginSettings = {
-	autoRefreshTime: 60
+	autoRefreshTime: 60,
+	includedLists: ""
 }
 
 export class SampleSettingTab extends PluginSettingTab {
@@ -33,6 +35,17 @@ export class SampleSettingTab extends PluginSettingTab {
 				.setValue(this.plugin.settings.autoRefreshTime)
 				.onChange(async (value) => {
 					this.plugin.settings.autoRefreshTime = value;
+					await this.plugin.saveSettings();
+				}));
+
+		new Setting(containerEl)
+			.setName('Included Lists (for "Pull Today\'s Reminders")')
+			.setDesc('Comma-separated list names. If empty, all lists are included. Example: Finance, Personal, Errands')
+			.addText(text => text
+				.setPlaceholder('Finance, Personal, Errands')
+				.setValue(this.plugin.settings.includedLists)
+				.onChange(async (value) => {
+					this.plugin.settings.includedLists = value;
 					await this.plugin.saveSettings();
 				}));
 	}

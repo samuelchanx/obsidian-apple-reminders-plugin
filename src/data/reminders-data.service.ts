@@ -1,8 +1,9 @@
 import { executor } from './apple-integration';
 import { AppleReminderSpec, FilterModel, ListModel, ReminderModel } from '../models/shared.models';
 import { AppleRemindersPluginSettings, DEFAULT_SETTINGS } from '../ui/settings';
-import { match } from 'assert';
+import { APPLE_DATE_FORMAT } from './constants';
 import { predicate } from './utilities';
+import { moment } from 'obsidian';
 
 
 
@@ -65,6 +66,65 @@ export const RemindersDataService = (function () {
         return ret;
     };
     const refreshReminder = (reminderId: ReminderModel["id"]) => { };
+
+    const getTodayReminders = async (): Promise<Array<{reminder: ReminderModel, listName: string}>> => {
+        let listNames: string[];
+
+        // Check if user specified lists in settings
+        const includedListsSetting = settings.includedLists?.trim();
+        if (includedListsSetting) {
+            listNames = includedListsSetting.split(',').map(s => s.trim()).filter(Boolean);
+            logger("Using specified lists: " + listNames.join(", "));
+        } else {
+            // Fallback to all lists
+            const lists = await getAllLists();
+            const listArray = Array.isArray(lists) ? lists : [lists];
+            if (listArray.length === 0) return [];
+            listNames = listArray.map(l => l.name);
+            logger("Using all lists: " + listNames.join(", "));
+        }
+
+        const results: Array<{reminder: ReminderModel, listName: string}> = [];
+        const todayStart = moment().startOf('day');
+        const tomorrowStart = moment().startOf('day').add(1, 'day');
+
+        for (const listName of listNames) {
+            const listStart = Date.now();
+            logger("Getting today's reminders in " + listName);
+
+            // Fetch all reminders and filter in JS to avoid AppleScript missing value errors
+            const reminders = await executor(
+                `tell list list_name in application "Reminders"
+                    return properties of reminders
+                end tell`,
+                { list_name: listName }
+            );
+
+            const remArray = Array.isArray(reminders) ? reminders : [reminders].filter(Boolean);
+            let matchCount = 0;
+
+            for (const rem of remArray) {
+                if (!rem || !rem.name || rem.name === 'missing value') continue;
+                const dueDateStr = rem['due date'];
+                if (!dueDateStr || dueDateStr === 'missing value') continue;
+
+                try {
+                    const dueDate = moment(dueDateStr, APPLE_DATE_FORMAT);
+                    if (dueDate.isSameOrAfter(todayStart) && dueDate.isBefore(tomorrowStart)) {
+                        results.push({ reminder: rem, listName: listName });
+                        matchCount++;
+                    }
+                } catch (e) {
+                    continue;
+                }
+            }
+            console.log(`[Apple Reminders] ${listName}: ${remArray.length} total, ${matchCount} due today (${Date.now() - listStart}ms)`);
+        }
+        console.log(`[Apple Reminders] Total: ${results.length} reminders due today`);
+
+        return results;
+    };
+
     const toggleReminderDoneStatus = async (list_name: ListModel["name"], reminder_name: ReminderModel["name"]): Promise<ReminderModel> => {
 
         logger("Toggling Reminder: " + reminder_name + " in list " + list_name)
@@ -84,6 +144,7 @@ export const RemindersDataService = (function () {
         getReminders,
         getOrCreateReminder,
         refreshReminder,
+        getTodayReminders,
         toggleReminderDoneStatus,
 
         setLogger: (func: (arg: any, clearAfter: number | undefined) => void) => {

@@ -1,10 +1,11 @@
-import { Notice, Plugin } from 'obsidian';
+import { Notice, Plugin, moment } from 'obsidian';
 import { ListElement } from './ui/list.element';
 import { RemindersDataService } from "./data/reminders-data.service";
 import { parse } from 'yaml';
 import { interval, Subscription } from 'rxjs';
 import { AppleRemindersPluginSettings, SampleSettingTab, DEFAULT_SETTINGS } from './ui/settings';
 import { AppleReminderSpec } from './models/shared.models';
+import { APPLE_DATE_FORMAT } from './data/constants';
 
 
 
@@ -44,6 +45,44 @@ export default class AppleRemindersPlugin extends Plugin {
 
 		RemindersDataService.setLogger((x, timeout?: number) => this.message(x, timeout))
 		RemindersDataService.setSettings(this.settings);
+
+		this.addCommand({
+			id: 'pull-todays-reminders',
+			name: 'Pull today\'s reminders into note',
+			callback: async () => {
+				new Notice('Pulling today\'s reminders...', 3000);
+				this.message('Pulling today\'s reminders...');
+				const editor = this.app.workspace.activeEditor?.editor;
+				if (!editor) {
+					new Notice('No active editor found', 3000);
+					return;
+				}
+
+				try {
+					const todayReminders = await RemindersDataService.getTodayReminders();
+
+					if (todayReminders.length === 0) {
+						new Notice('No reminders due today', 3000);
+						return;
+					}
+
+					const formatted = todayReminders.map(({reminder, listName}) => {
+						const dueDate = reminder['due date'] && reminder['due date'] !== 'missing value'
+							? ` (due: ${moment(reminder['due date'], APPLE_DATE_FORMAT).format('YYYY/MM/DD')})`
+							: '';
+						return `- [ ] ${reminder.name}${dueDate} (${listName})`;
+					}).join('\n');
+
+					const lastLine = editor.lastLine();
+					const endPos = { line: lastLine, ch: editor.getLine(lastLine).length };
+					editor.replaceRange(`\n${formatted}\n`, endPos);
+					new Notice(`Inserted ${todayReminders.length} reminders`, 3000);
+				} catch (e) {
+					console.error('Pull reminders error:', e);
+					new Notice('Error pulling reminders: ' + String(e), 5000);
+				}
+			}
+		});
 
 		this.registerMarkdownCodeBlockProcessor('apple-reminders', (src, el, ctx) => {
 			const spec = parse(src.trim());
